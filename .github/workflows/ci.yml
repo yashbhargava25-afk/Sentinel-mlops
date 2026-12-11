@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install package + dev + boosting tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,boosting]"
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Run pytest suite
+        run: pytest -v
+
+      - name: End-to-end training & promotion smoke run
+        run: python -m mlpipe.cli train --trials 2
+
+      - name: Verify API readiness & model load
+        run: python -c "from serving.api import get_registry_cache; c = get_registry_cache(); champ, _ = c.reload(); print('champion:', champ.version, 'sha256_verified:', champ.sha256_verified)"
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: sentinel-mlops-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

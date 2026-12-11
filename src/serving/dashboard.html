@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sentinel MLOps Control Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    body { background-color: #0b1120; color: #e2e8f0; }
+    .card { background-color: #111827; border: 1px solid #1e293b; border-radius: 0.75rem; }
+  </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-400 font-bold">S</span>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight text-white">Sentinel MLOps Control Center</h1>
+          <p class="text-xs text-slate-400">Closed-Loop Registry · Canary Serving · SHAP · OOD Guard · PSI/KS Drift</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-slate-400" for="apiKeyInput">Admin/Operator Key:</label>
+        <input id="apiKeyInput" type="password" value="mlpipe-admin-dev-key"
+          class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 w-48 focus:outline-none focus:border-sky-500" />
+        <button onclick="refreshAll()"
+          class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200">
+          Refresh
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- Status Toast -->
+    <div id="statusBanner" class="hidden rounded-lg px-4 py-2.5 text-sm border"></div>
+
+    <!-- Section 1: Model Registry & Champion/Challenger -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="card p-5 lg:col-span-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Model Registry (@champion vs @challenger)</h2>
+            <p id="modelNameLabel" class="text-xs text-slate-400 mt-0.5">Loading registry metadata...</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="reloadModels()"
+              class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white">
+              Reload Model
+            </button>
+            <button onclick="rollbackModel()"
+              class="px-3 py-1.5 rounded bg-amber-600/90 hover:bg-amber-500 text-xs font-semibold text-white">
+              Rollback @champion
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div id="championCard" class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300">@champion</span>
+              <span id="champShaBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">SHA-256: --</span>
+            </div>
+            <div id="champVersion" class="text-xl font-bold text-white">--</div>
+            <div id="champEstimator" class="text-xs text-slate-400 mb-3">--</div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">ROC-AUC</div>
+                <div id="champAuc" class="text-sm font-semibold text-emerald-300">--</div>
+              </div>
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">F1</div>
+                <div id="champF1" class="text-sm font-semibold text-sky-300">--</div>
+              </div>
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">PR-AUC</div>
+                <div id="champPr" class="text-sm font-semibold text-indigo-300">--</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="challengerCard" class="rounded-lg bg-slate-900/90 border border-slate-700 p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300">@challenger</span>
+              <span id="routingModeBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">Canary: --</span>
+            </div>
+            <div id="chalVersion" class="text-xl font-bold text-white">--</div>
+            <div id="chalEstimator" class="text-xs text-slate-400 mb-3">--</div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">ROC-AUC</div>
+                <div id="chalAuc" class="text-sm font-semibold text-slate-200">--</div>
+              </div>
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">F1</div>
+                <div id="chalF1" class="text-sm font-semibold text-slate-200">--</div>
+              </div>
+              <div class="bg-slate-800/70 rounded p-2">
+                <div class="text-[10px] text-slate-400">PR-AUC</div>
+                <div id="chalPr" class="text-sm font-semibold text-slate-200">--</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telemetry KPI Card -->
+      <div class="card p-5 flex flex-col justify-between">
+        <div>
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300 mb-3">Serving Telemetry</h2>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-slate-900 rounded-lg p-3 border border-slate-800">
+              <div class="text-xs text-slate-400">Predictions</div>
+              <div id="kpiRequests" class="text-2xl font-bold text-white mt-1">0</div>
+            </div>
+            <div class="bg-slate-900 rounded-lg p-3 border border-slate-800">
+              <div class="text-xs text-slate-400">Error Rate</div>
+              <div id="kpiErrors" class="text-2xl font-bold text-emerald-400 mt-1">0.0%</div>
+            </div>
+            <div class="bg-slate-900 rounded-lg p-3 border border-slate-800">
+              <div class="text-xs text-slate-400">p50 Latency</div>
+              <div id="kpiP50" class="text-2xl font-bold text-sky-400 mt-1">0 ms</div>
+            </div>
+            <div class="bg-slate-900 rounded-lg p-3 border border-slate-800">
+              <div class="text-xs text-slate-400">p95 Latency</div>
+              <div id="kpiP95" class="text-2xl font-bold text-indigo-400 mt-1">0 ms</div>
+            </div>
+          </div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+          <span>Prometheus: <a href="/metrics" target="_blank" class="text-sky-400 hover:underline">/metrics</a></span>
+          <span>Health: <a href="/health/ready" target="_blank" class="text-emerald-400 hover:underline">/health/ready</a></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Live Inference & Explainability Playground -->
+    <section class="card p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Live Inference, SHAP Explainability & OOD Guardrail</h2>
+        <div class="flex gap-2">
+          <button onclick="fillNormalPreset()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">
+            In-Distribution Preset
+          </button>
+          <button onclick="fillOodPreset()" class="px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/60 text-xs text-rose-200 border border-rose-700/60">
+            OOD / Adversarial Preset
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form id="predictForm" onsubmit="runPrediction(event)" class="lg:col-span-5 grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_0</label>
+            <input name="num_0" type="number" step="any" value="0.5" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_1</label>
+            <input name="num_1" type="number" step="any" value="-1.2" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_2</label>
+            <input name="num_2" type="number" step="any" value="0.3" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_3</label>
+            <input name="num_3" type="number" step="any" value="2.1" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_4</label>
+            <input name="num_4" type="number" step="any" value="-0.7" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">num_5</label>
+            <input name="num_5" type="number" step="any" value="1.0" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm" />
+          </div>
+          <div class="col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">segment</label>
+            <select name="segment" class="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-sm">
+              <option value="A">A</option>
+              <option value="B">B</option>
+              <option value="C">C</option>
+              <option value="D">D</option>
+            </select>
+          </div>
+          <div class="col-span-2 pt-1">
+            <button type="submit" class="w-full py-2 rounded bg-sky-600 hover:bg-sky-500 font-semibold text-sm text-white">
+              Score & Explain Prediction
+            </button>
+          </div>
+        </form>
+
+        <div class="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-lg p-4 flex flex-col justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-3">
+              <div>
+                <div class="text-xs text-slate-400">Prediction</div>
+                <div id="predClass" class="text-2xl font-bold text-white">--</div>
+              </div>
+              <div class="border-l border-slate-700 pl-3">
+                <div class="text-xs text-slate-400">Probability (Raw)</div>
+                <div id="predProb" class="text-lg font-semibold text-sky-300">--</div>
+              </div>
+              <div class="border-l border-slate-700 pl-3">
+                <div class="text-xs text-slate-400">Served By</div>
+                <div id="predVersion" class="text-sm font-medium text-slate-200">--</div>
+              </div>
+            </div>
+            <div id="oodBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300">
+              OOD Status: --
+            </div>
+          </div>
+
+          <div class="h-44">
+            <canvas id="shapChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Data Drift & Automated Retraining Monitor -->
+    <section class="card p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Data & Prediction Drift Monitor (PSI / KS / JS Divergence)</h2>
+          <p id="driftMeta" class="text-xs text-slate-400 mt-0.5">Samples evaluated: --</p>
+        </div>
+        <button onclick="simulateDriftAndRetrain()"
+          class="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white">
+          Simulate Drift & Trigger Retrain
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 h-64 bg-slate-900/60 rounded-lg p-3 border border-slate-800">
+          <canvas id="psiChart"></canvas>
+        </div>
+        <div class="lg:col-span-5 space-y-3">
+          <div class="bg-slate-900 rounded-lg p-3.5 border border-slate-800">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-400">Max Feature PSI</span>
+              <span id="driftActionBadge" class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-800 text-slate-300">--</span>
+            </div>
+            <div id="maxPsiVal" class="text-2xl font-bold text-white mt-1">0.000</div>
+            <div id="predDriftSummary" class="text-xs text-slate-400 mt-1">Prediction drift: --</div>
+          </div>
+          <div class="bg-slate-900 rounded-lg p-3.5 border border-slate-800 max-h-40 overflow-y-auto">
+            <div class="text-xs font-semibold text-slate-300 mb-2">Feature KS p-values & Categorical JS</div>
+            <div id="driftTable" class="text-xs text-slate-400 space-y-1">No drift samples logged yet.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let shapChartInstance = null;
+    let psiChartInstance = null;
+
+    function authHeaders() {
+      const key = document.getElementById("apiKeyInput").value.trim();
+      return key ? { "X-API-Key": key } : {};
+    }
+
+    function showBanner(msg, ok = true) {
+      const el = document.getElementById("statusBanner");
+      el.textContent = msg;
+      el.className = ok
+        ? "rounded-lg px-4 py-2.5 text-sm border bg-emerald-950/60 border-emerald-700 text-emerald-200"
+        : "rounded-lg px-4 py-2.5 text-sm border bg-rose-950/60 border-rose-700 text-rose-200";
+    }
+
+    function fmtNum(v, digits = 4) {
+      return typeof v === "number" ? v.toFixed(digits) : "--";
+    }
+
+    async function loadModelInfo() {
+      const res = await fetch("/api/v1/model/info");
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("modelNameLabel").textContent =
+        `Model: ${data.registered_model_name} | Shadow Mode: ${data.shadow_mode} | Canary Weight: ${(data.canary_weight * 100).toFixed(0)}%`;
+      document.getElementById("routingModeBadge").textContent =
+        data.shadow_mode ? "Mode: Shadow" : `Canary: ${(data.canary_weight * 100).toFixed(0)}%`;
+
+      if (data.champion) {
+        const c = data.champion;
+        document.getElementById("champVersion").textContent = c.version;
+        document.getElementById("champEstimator").textContent = c.estimator;
+        document.getElementById("champAuc").textContent = fmtNum(c.metrics.roc_auc);
+        document.getElementById("champF1").textContent = fmtNum(c.metrics.f1);
+        document.getElementById("champPr").textContent = fmtNum(c.metrics.pr_auc);
+        const badge = document.getElementById("champShaBadge");
+        badge.textContent = c.sha256_verified ? `SHA-256 Verified (${c.manifest_sha256 || ""})` : "Unverified";
+        badge.className = c.sha256_verified
+          ? "text-xs px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300"
+          : "text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-300";
+      }
+      if (data.challenger) {
+        const ch = data.challenger;
+        document.getElementById("chalVersion").textContent = ch.version;
+        document.getElementById("chalEstimator").textContent = ch.estimator;
+        document.getElementById("chalAuc").textContent = fmtNum(ch.metrics.roc_auc);
+        document.getElementById("chalF1").textContent = fmtNum(ch.metrics.f1);
+        document.getElementById("chalPr").textContent = fmtNum(ch.metrics.pr_auc);
+      } else {
+        document.getElementById("chalVersion").textContent = "None (synced)";
+        document.getElementById("chalEstimator").textContent = "No distinct @challenger active";
+      }
+    }
+
+    async function loadMonitorReport() {
+      const res = await fetch("/api/v1/monitor/report", { headers: authHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const tel = data.telemetry || {};
+      document.getElementById("kpiRequests").textContent = tel.total_predictions ?? 0;
+      document.getElementById("kpiErrors").textContent = `${((tel.error_rate ?? 0) * 100).toFixed(1)}%`;
+      document.getElementById("kpiP50").textContent = `${tel.p50_latency_ms ?? 0} ms`;
+      document.getElementById("kpiP95").textContent = `${tel.p95_latency_ms ?? 0} ms`;
+
+      const rep = data.drift_report || {};
+      document.getElementById("driftMeta").textContent = `Model: ${data.model_version} | Samples evaluated: ${rep.n_samples ?? 0}`;
+      document.getElementById("maxPsiVal").textContent = fmtNum(rep.max_psi ?? 0, 4);
+
+      const act = rep.recommended_action || "none";
+      const badge = document.getElementById("driftActionBadge");
+      badge.textContent = `Action: ${act.toUpperCase()}`;
+      badge.className = act === "retrain"
+        ? "px-2 py-0.5 rounded text-xs font-semibold bg-rose-500/20 text-rose-300"
+        : act === "investigate"
+          ? "px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/20 text-amber-300"
+          : "px-2 py-0.5 rounded text-xs font-semibold bg-emerald-500/20 text-emerald-300";
+
+      const pd = rep.prediction_drift;
+      document.getElementById("predDriftSummary").textContent = pd
+        ? `Prediction PSI: ${pd.psi.toFixed(4)} | Expected Mean: ${pd.expected_mean} vs Live Mean: ${pd.actual_mean}`
+        : "Prediction drift: awaiting inference traffic";
+
+      const feats = rep.features || [];
+      const labels = feats.map(f => f.feature);
+      const psiVals = feats.map(f => f.psi);
+      const colors = psiVals.map(v => v >= 0.25 ? "#f43f5e" : v >= 0.10 ? "#f59e0b" : "#10b981");
+
+      const ctx = document.getElementById("psiChart").getContext("2d");
+      if (psiChartInstance) psiChartInstance.destroy();
+      psiChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: labels.length ? labels : ["No Traffic Yet"],
+          datasets: [{ label: "Feature PSI", data: psiVals.length ? psiVals : [0], backgroundColor: colors.length ? colors : ["#334155"] }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, grid: { color: "#1e293b" }, ticks: { color: "#94a3b8" } },
+            x: { grid: { display: false }, ticks: { color: "#94a3b8" } }
+          }
+        }
+      });
+
+      const tableEl = document.getElementById("driftTable");
+      const rows = feats.map(f =>
+        `<div class="flex justify-between"><span>${f.feature}</span><span>PSI=${f.psi.toFixed(3)} · KS p=${f.ks_pvalue.toFixed(4)}</span></div>`
+      );
+      (rep.categorical_features || []).forEach(c => {
+        rows.push(`<div class="flex justify-between text-sky-300"><span>${c.feature} (cat)</span><span>JS=${c.js_divergence.toFixed(4)} · Chi2 p=${c.chi2_pvalue.toFixed(4)}</span></div>`);
+      });
+      tableEl.innerHTML = rows.length ? rows.join("") : "Send predictions or simulate drift to populate metrics.";
+    }
+
+    function fillNormalPreset() {
+      const f = document.getElementById("predictForm");
+      f.num_0.value = 0.5; f.num_1.value = -1.2; f.num_2.value = 0.3;
+      f.num_3.value = 2.1; f.num_4.value = -0.7; f.num_5.value = 1.0; f.segment.value = "A";
+    }
+
+    function fillOodPreset() {
+      const f = document.getElementById("predictForm");
+      f.num_0.value = 14.5; f.num_1.value = -16.0; f.num_2.value = 12.2;
+      f.num_3.value = -14.8; f.num_4.value = 11.1; f.num_5.value = 13.7; f.segment.value = "D";
+    }
+
+    async function runPrediction(e) {
+      e.preventDefault();
+      const f = e.target;
+      const payload = {
+        num_0: parseFloat(f.num_0.value),
+        num_1: parseFloat(f.num_1.value),
+        num_2: parseFloat(f.num_2.value),
+        num_3: parseFloat(f.num_3.value),
+        num_4: parseFloat(f.num_4.value),
+        num_5: parseFloat(f.num_5.value),
+        segment: f.segment.value
+      };
+      const res = await fetch("/api/v1/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner(`Prediction failed: ${data.detail}`, false);
+        return;
+      }
+
+      document.getElementById("predClass").textContent = data.prediction === 1 ? "Positive (1)" : "Negative (0)";
+      document.getElementById("predProb").textContent = `${(data.probability * 100).toFixed(1)}% (raw ${(data.raw_probability * 100).toFixed(1)}%)`;
+      document.getElementById("predVersion").textContent = `${data.model_version} (@${data.model_alias}) · ${data.latency_ms} ms`;
+
+      const oodEl = document.getElementById("oodBadge");
+      if (data.is_ood) {
+        oodEl.textContent = `OOD WARNING (score ${data.ood_score.toFixed(3)}) · Penalty Applied`;
+        oodEl.className = "px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40";
+      } else {
+        oodEl.textContent = `IN-DISTRIBUTION (score ${data.ood_score.toFixed(3)})`;
+        oodEl.className = "px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+      }
+
+      const drivers = data.top_drivers || [];
+      const ctx = document.getElementById("shapChart").getContext("2d");
+      if (shapChartInstance) shapChartInstance.destroy();
+      shapChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: drivers.map(d => `${d.feature} (${d.value})`),
+          datasets: [{
+            label: "SHAP Contribution",
+            data: drivers.map(d => d.shap_value),
+            backgroundColor: drivers.map(d => d.shap_value >= 0 ? "#38bdf8" : "#f43f5e")
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false }, title: { display: true, text: "Top-3 SHAP Drivers", color: "#cbd5e1" } },
+          scales: {
+            x: { grid: { color: "#1e293b" }, ticks: { color: "#94a3b8" } },
+            y: { grid: { display: false }, ticks: { color: "#e2e8f0" } }
+          }
+        }
+      });
+
+      await loadMonitorReport();
+    }
+
+    async function reloadModels() {
+      const res = await fetch("/api/v1/models/reload", { method: "POST", headers: authHeaders() });
+      const data = await res.json();
+      if (res.ok) {
+        showBanner(`Hot-reloaded @champion=${data.champion_version} (SHA-256 verified: ${data.sha256_verified})`, true);
+        await loadModelInfo();
+      } else {
+        showBanner(`Reload failed: ${data.detail}`, false);
+      }
+    }
+
+    async function rollbackModel() {
+      const res = await fetch("/api/v1/models/rollback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showBanner(`Rolled back @champion from v${data.rolled_back_from} -> ${data.active_champion}`, true);
+        await loadModelInfo();
+      } else {
+        showBanner(`Rollback failed: ${data.detail}`, false);
+      }
+    }
+
+    async function simulateDriftAndRetrain() {
+      showBanner("Simulating severe distribution shift & triggering closed-loop retraining...", true);
+      const res = await fetch("/api/v1/drift/retrain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ simulate_drift: true, force: false })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const rep = data.drift_report || {};
+        showBanner(
+          `Drift detected (max PSI=${fmtNum(rep.max_psi, 3)}). Retrain triggered=${data.retrain_triggered}.`,
+          true
+        );
+        await refreshAll();
+      } else {
+        showBanner(`Drift retrain failed: ${data.detail}`, false);
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadModelInfo(), loadMonitorReport()]);
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

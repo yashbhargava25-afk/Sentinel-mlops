@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.git/
+.github/
+tests/
+mlruns/
+artifacts/
+models/
+data/dataset.csv
+*.md
+!README.md
+.env
+.DS_Store

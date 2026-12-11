@@ -1,0 +1,67 @@
+services:
+  mlflow:
+    image: python:3.11-slim
+    working_dir: /mlflow
+    command: >
+      sh -c "pip install --no-cache-dir mlflow>=2.14 &&
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts"
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5000/health').getcode()==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: sentinel-mlops-api:latest
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      MLPIPE_APP_DIR: "/app"
+      MLPIPE_HOST: "0.0.0.0"
+      MLPIPE_PORT: "8000"
+      MLPIPE_TRACKING_URI: "http://mlflow:5000"
+      MLPIPE_AUTH_ENABLED: "true"
+    volumes:
+      - shared_models:/app/models
+      - shared_artifacts:/app/artifacts
+    command: >
+      sh -c "if [ ! -d /app/models/mlpipe-classifier ]; then python -m mlpipe.cli train --trials 3; fi &&
+      python -m mlpipe.cli serve"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health/ready').getcode()==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  drift-monitor:
+    build: .
+    image: sentinel-mlops-api:latest
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      MLPIPE_APP_DIR: "/app"
+      MLPIPE_API_URL: "http://api:8000"
+      MLPIPE_TRACKING_URI: "http://mlflow:5000"
+    volumes:
+      - shared_models:/app/models
+      - shared_artifacts:/app/artifacts
+    command: ["python", "-m", "monitoring.scheduler"]
+    restart: unless-stopped
+
+volumes:
+  mlflow_data:
+  shared_models:
+  shared_artifacts:
